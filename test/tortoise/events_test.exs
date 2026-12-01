@@ -28,6 +28,26 @@ defmodule Tortoise311.EventsTest do
     {:ok, %{client: client_socket, server: server_socket}}
   end
 
+  defp await_registered(pid, timeout \\ 1_000) do
+    deadline = System.monotonic_time(:millisecond) + timeout
+    do_await_registered(pid, deadline)
+  end
+
+  defp do_await_registered(pid, deadline) do
+    case Registry.keys(Tortoise311.Events, pid) do
+      [:connection] ->
+        :ok
+
+      _ ->
+        if System.monotonic_time(:millisecond) > deadline do
+          flunk("process #{inspect(pid)} never registered for :connection events")
+        end
+
+        Process.sleep(5)
+        do_await_registered(pid, deadline)
+    end
+  end
+
   describe "passive connection" do
     setup [:setup_connection]
 
@@ -42,14 +62,13 @@ defmodule Tortoise311.EventsTest do
           :timer.sleep(:infinity)
         end)
 
-      # make sure the child process is ready
+      # make sure the child process is ready and registered itself
       assert_receive :ready
+      :ok = await_registered(child)
 
       # dispatch the connection
       connection = {context.transport, context.client}
       :ok = Tortoise311.Events.dispatch(context.client_id, :connection, connection)
-      # have the process registered itself
-      assert [:connection] = Registry.keys(Tortoise311.Events, child)
 
       # the subscriber should receive the connection and unregister
       # itself from the connection event
@@ -81,8 +100,9 @@ defmodule Tortoise311.EventsTest do
           end
         end)
 
-      # make sure the child process is ready
+      # make sure the child process is ready and registered itself
       assert_receive :ready, 1_000
+      :ok = await_registered(child)
 
       # dispatch the connection
       connection = {context.transport, context.client}
